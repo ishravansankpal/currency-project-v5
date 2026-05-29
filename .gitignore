@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environment
+venv/
+
+# Model
+*.pt
+
+# Videos
+videos/
+
+# Outputs
+output/
+
+# Dataset frames
+dataset/raw_frames/
+dataset/clean_frames/
+
+# VS Code
+.vscode/
