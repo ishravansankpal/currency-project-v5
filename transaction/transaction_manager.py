@@ -1,5 +1,3 @@
-# transaction/transaction_manager.py
-
 class TransactionManager:
 
     def __init__(self):
@@ -11,8 +9,9 @@ class TransactionManager:
 
         self.MIN_FRAMES = 5
 
-    # =====================================================
-    # UPDATE
+        # IMPORTANT: prevent duplicate counting even if tracker glitches
+        self.processed_ids = set()
+
     # =====================================================
     def update(self, detections, frame_width):
 
@@ -20,142 +19,107 @@ class TransactionManager:
 
         for det in detections:
 
-            track_id = det["track_id"]
-            label = str(det["label"])
+            track_id = det.get("track_id")
+            if track_id is None:
+                continue
+
+            label = str(det.get("label", "0"))
             center_x = det["center"][0]
 
-            # -----------------------------------------
-            # NEW TRACK
-            # -----------------------------------------
+            # =================================================
+            # INIT TRACK
+            # =================================================
             if track_id not in self.track_memory:
 
                 self.track_memory[track_id] = {
-
-                    "label_history": [label],
-
                     "first_x": center_x,
-
                     "last_x": center_x,
-
-                    "frames_seen": 1,
-
+                    "frames": 1,
+                    "labels": [label],
                     "counted": False
                 }
-
                 continue
 
-            # -----------------------------------------
-            # EXISTING TRACK
-            # -----------------------------------------
             track = self.track_memory[track_id]
 
-            track["frames_seen"] += 1
+            track["frames"] += 1
             track["last_x"] = center_x
-            track["label_history"].append(label)
+            track["labels"].append(label)
 
-            # wait until stable
-            if track["frames_seen"] < self.MIN_FRAMES:
+            # wait stability
+            if track["frames"] < self.MIN_FRAMES:
                 continue
 
             if track["counted"]:
                 continue
 
-            # -----------------------------------------
-            # Majority Label
-            # -----------------------------------------
+            # prevent duplicate processing
+            if track_id in self.processed_ids:
+                continue
+
+            # =================================================
+            # MAJORITY LABEL (VERY IMPORTANT FIX)
+            # =================================================
             final_label = max(
-                set(track["label_history"]),
-                key=track["label_history"].count
+                set(track["labels"]),
+                key=track["labels"].count
             )
 
-            # -----------------------------------------
-            # Side Detection
-            # -----------------------------------------
-            start_side = (
-                "RIGHT"
-                if track["first_x"] > center_line
-                else "LEFT"
-            )
+            # =================================================
+            # DIRECTION DETECTION
+            # =================================================
+            start = track["first_x"]
+            end = track["last_x"]
 
-            end_side = (
-                "RIGHT"
-                if track["last_x"] > center_line
-                else "LEFT"
-            )
-
-            # -----------------------------------------
-            # RIGHT -> LEFT = INCOMING
-            # -----------------------------------------
-            if start_side == "RIGHT" and end_side == "LEFT":
-
-                track["counted"] = True
+            # RIGHT → LEFT = CUSTOMER GIVES MONEY
+            if start > center_line and end < center_line:
 
                 self.incoming_notes[final_label] = (
                     self.incoming_notes.get(final_label, 0) + 1
                 )
 
-                print(
-                    f"✓ ID {track_id} "
-                    f"₹{final_label} "
-                    f"RIGHT→LEFT "
-                    f"INCOMING"
-                )
+                direction = "INCOMING"
 
-            # -----------------------------------------
-            # LEFT -> RIGHT = OUTGOING
-            # -----------------------------------------
-            elif start_side == "LEFT" and end_side == "RIGHT":
-
-                track["counted"] = True
+            # LEFT → RIGHT = CASHIER RETURNS
+            elif start < center_line and end > center_line:
 
                 self.outgoing_notes[final_label] = (
                     self.outgoing_notes.get(final_label, 0) + 1
                 )
 
-                print(
-                    f"✓ ID {track_id} "
-                    f"₹{final_label} "
-                    f"LEFT→RIGHT "
-                    f"OUTGOING"
-                )
+                direction = "OUTGOING"
 
-    # =====================================================
-    # TOTAL
+            else:
+                continue
+
+            track["counted"] = True
+            self.processed_ids.add(track_id)
+
+            print(
+                f"✓ ID {track_id} ₹{final_label} {direction}"
+            )
+
     # =====================================================
     def get_total(self, notes):
 
-        total = 0
+        return sum(
+            int(k) * v
+            for k, v in notes.items()
+        )
 
-        for denomination, count in notes.items():
-
-            total += int(denomination) * count
-
-        return total
-
-    # =====================================================
-    # SUMMARY
     # =====================================================
     def print_summary(self):
 
-        incoming_total = self.get_total(
-            self.incoming_notes
-        )
+        incoming = self.get_total(self.incoming_notes)
+        outgoing = self.get_total(self.outgoing_notes)
 
-        outgoing_total = self.get_total(
-            self.outgoing_notes
-        )
+        net = incoming - outgoing
 
-        net_total = incoming_total - outgoing_total
+        print("\n── Transaction Summary ──")
 
-        print("\n")
-        print("── Transaction Summary ──")
+        print("Incoming Notes:", self.incoming_notes)
+        print("Outgoing Notes:", self.outgoing_notes)
 
-        print("\nIncoming Notes:")
-        print(self.incoming_notes)
-
-        print("\nOutgoing Notes:")
-        print(self.outgoing_notes)
-
-        print(f"\nIncoming Total : Rs.{incoming_total}")
-        print(f"Outgoing Total : Rs.{outgoing_total}")
-        print(f"Net Paid       : Rs.{net_total}")
+        print(f"\nIncoming Total : Rs.{incoming}")
+        print(f"Outgoing Total : Rs.{outgoing}")
+        print(f"Net Paid       : Rs.{net}")
